@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROGRAM="${0##*/}"
+
+usage() {
+  cat <<EOF
+Usage: $PROGRAM <command> [args...]
+
+Commands:
+  claude  Run Claude Code with session logging
+  codex   Run Codex CLI with session logging
+  gemini  Run Gemini CLI with session logging
+
+Environment:
+  ASH_LOG_DIR   Directory for generated transcript files
+  ASH_LOG_FILE  Exact transcript path for this invocation
+EOF
+}
+
+fail() {
+  printf '%s: %s\n' "$PROGRAM" "$1" >&2
+  exit "${2:-1}"
+}
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1" 127
+}
+
+quote_for_sh() {
+  local remaining="$1"
+  local prefix
+
+  SH_QUOTED="'"
+  while [[ "$remaining" == *"'"* ]]; do
+    prefix="${remaining%%\'*}"
+    SH_QUOTED="${SH_QUOTED}${prefix}'\\''"
+    remaining="${remaining#*\'}"
+  done
+  SH_QUOTED="${SH_QUOTED}${remaining}'"
+}
+
+run_logged() {
+  local tool="$1"
+  local state_root log_dir log_file stamp os_name command_string argument
+  shift
+
+  require_command script
+  require_command "$tool"
+
+  umask 077
+  state_root="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+  if [[ -n "${ASH_LOG_FILE:-}" ]]; then
+    log_file="$ASH_LOG_FILE"
+    log_dir="$(dirname "$log_file")"
+  else
+    log_dir="${ASH_LOG_DIR:-$state_root/ash-scripts/logs}"
+    stamp="$(date +%Y-%m-%d_%H-%M-%S)"
+    log_file="$log_dir/${tool}_${stamp}_$$.log"
+  fi
+
+  mkdir -p "$log_dir"
+  printf '[%s %s] logging session to: %s\n' "$PROGRAM" "$tool" "$log_file" >&2
+
+  os_name="$(uname -s)"
+  case "$os_name" in
+    Darwin)
+      exec script -q -e "$log_file" "$tool" "$@"
+      ;;
+    Linux)
+      command_string=""
+      for argument in "$tool" "$@"; do
+        # util-linux script passes -c through /bin/sh. Single-quote every
+        # argument and safely close/reopen quotes around embedded apostrophes.
+        quote_for_sh "$argument"
+        command_string="${command_string}${command_string:+ }$SH_QUOTED"
+      done
+      exec script -q -e -c "$command_string" "$log_file"
+      ;;
+    *)
+      fail "unsupported operating system: $os_name" 69
+      ;;
+  esac
+}
+
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  "")
+    usage >&2
+    exit 2
+    ;;
+  claude|codex|gemini)
+    command_name="$1"
+    shift
+    run_logged "$command_name" "$@"
+    ;;
+  *)
+    printf '%s: unknown command: %s\n\n' "$PROGRAM" "$1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
