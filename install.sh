@@ -91,6 +91,7 @@ case ":$PATH:" in
         printf '%s\n' 'Add this line to your shell configuration, then open a new terminal:'
         ;;
     esac
+    # shellcheck disable=SC2016 # Print a command for the user; expand it later.
     printf '\n  export PATH="$HOME/.local/bin:$PATH"\n'
     ;;
 esac

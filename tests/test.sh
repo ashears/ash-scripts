@@ -103,7 +103,11 @@ assert_contains "$linux_log" "arg=<>" "Linux should preserve empty arguments"
 assert_contains "$linux_log" "arg=<it's safe>" "Linux should preserve apostrophes"
 assert_contains "$linux_log" 'arg=<$HOME>' "Linux should preserve literal dollars"
 
-mode="$(stat -f '%Lp' "$linux_log" 2>/dev/null || stat -c '%a' "$linux_log")"
+if stat --version >/dev/null 2>&1; then
+  mode="$(stat -c '%a' "$linux_log")"
+else
+  mode="$(stat -f '%Lp' "$linux_log")"
+fi
 [[ "$mode" == "600" ]] || fail "logs should have mode 600 (got $mode)"
 
 default_home="$TEST_DIR/default-home"
